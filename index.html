@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#172554">
+<link rel="manifest" href="./manifest.webmanifest">
+<title>MojiVault - テキスト暗号化</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef2ff;--card:#fff;--fg:#172033;--muted:#64748b;--accent:#3157c8;--line:#dbe2f0}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#151f32;--fg:#edf2ff;--muted:#aab7ce;--accent:#8ba7ff;--line:#2b3a55}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,-apple-system,"Noto Sans JP",sans-serif}
+main{max-width:760px;margin:auto;padding:22px 16px 50px}.head{margin:4px 0 18px}.head h1{font-size:1.55rem;margin:0}.head p{color:var(--muted);margin:5px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:17px;margin:14px 0;box-shadow:0 5px 20px #0000000a}
+label{display:block;font-weight:650;margin:12px 0 6px}textarea,input,select{width:100%;border:1px solid var(--line);border-radius:11px;background:var(--bg);color:var(--fg);padding:12px;font:inherit}textarea{min-height:145px;resize:vertical}input{min-height:46px}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:130px}
+button{border:0;border-radius:12px;padding:12px 16px;background:var(--accent);color:white;font:inherit;font-weight:700;cursor:pointer;min-height:46px}.secondary{background:var(--line);color:var(--fg)}button:disabled{opacity:.5}
+.note{font-size:.88rem;color:var(--muted);line-height:1.6}.warn{color:#b45309}.status{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;font-size:.92rem}
+.hidden{display:none!important}.pill{display:inline-block;border-radius:99px;background:var(--line);padding:4px 9px;font-size:.78rem}
+footer{font-size:.8rem;color:var(--muted);line-height:1.6;padding:4px}
+</style>
+</head>
+<body>
+<main>
+<header class="head"><h1>🔐 MojiVault</h1><p>LINEなどで送れる、ブラウザ完結のテキスト暗号化ツール</p></header>
+<section id="gate" class="card hidden">
+<h2>ページロック</h2><p class="note">このブラウザ内で設定したロックです。暗号化データ自体の保護とは別です。</p>
+<label for="gatePass">ロックパスワード</label><input id="gatePass" type="password" autocomplete="current-password">
+<button id="unlockBtn">開く</button><p id="gateMsg" class="status"></p>
+</section>
+<div id="app">
+<section class="card">
+<div class="row"><div><label for="mode">暗号化モード</label><select id="mode"><option value="strong">キー必須モード（推奨）</option><option value="portable">鍵なしモード（簡易・安全性なし）</option></select></div></div>
+<p id="modeInfo" class="note">パスワードから暗号鍵を生成します。復号には同じパスワードが必要です。</p>
+<label for="plain">入力テキスト</label><textarea id="plain" placeholder="暗号化したい文章、または共有から受け取った文章を入力"></textarea>
+<div id="keyArea"><label for="secret">暗号化・復号キー（パスワード）</label><input id="secret" type="password" autocomplete="off" placeholder="十分に長く、推測されにくいもの"></div>
+<div class="row" style="margin-top:14px"><button id="encryptBtn">暗号化する</button><button id="decryptBtn" class="secondary">復号する</button></div>
+<label for="output">結果</label><textarea id="output" placeholder="ここに暗号文・復号文が表示されます"></textarea>
+<div class="row" style="margin-top:10px"><button id="shareBtn">共有する（LINEなど）</button><button id="copyBtn" class="secondary">コピー</button></div>
+<p id="status" class="status" role="status"></p>
+</section>
+<section class="card">
+<h3>ページロック（任意）</h3>
+<p class="note">この端末・ブラウザで開くときの簡易ロックを設定できます。設定したパスワードはこのブラウザ内に保存されます。端末やブラウザのデータ消去で解除されます。強固なアクセス制御ではありません。</p>
+<div id="lockSetup"><label for="newGate">新しいロックパスワード</label><input id="newGate" type="password" autocomplete="new-password"><div class="row" style="margin-top:10px"><button id="setGate">ロックを設定</button><button id="removeGate" class="secondary">ロックを解除</button></div></div>
+</section>
+<footer>暗号化は端末内のWeb Crypto APIで処理され、入力内容をサーバーへ送信しません。HTTPSで開いてください。大切な文章は原文も安全な場所に保管してください。</footer>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const enc=new TextEncoder(), dec=new TextDecoder();
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const setStatus=(s,bad=false)=>{ $('status').textContent=s; $('status').className='status'+(bad?' warn':''); };
+const prefix='MV1:';
+function bytesToB64Url(bytes){return b64(bytes).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function fromB64Url(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return un64(s)}
+async function derive(pass,salt){const material=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+function random(n){return crypto.getRandomValues(new Uint8Array(n))}
+async function encrypt(){
+ const text=$('plain').value;if(!text){setStatus('入力テキストを入力してください。',true);return}
+ try{
+  const iv=random(12), mode=$('mode').value;let key, salt=null, payload;
+  if(mode==='strong'){const pass=$('secret').value;if(pass.length<8){setStatus('キーは8文字以上にしてください。',true);return}salt=random(16);key=await derive(pass,salt)}
+  else {key=await crypto.subtle.importKey('raw',random(32),{name:'AES-GCM'},false,['encrypt','decrypt'])}
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(text));
+  if(mode==='strong')payload={v:1,m:'p',s:bytesToB64Url(salt),i:bytesToB64Url(iv),c:bytesToB64Url(cipher)};
+  else {const raw=await crypto.subtle.exportKey('raw',key);payload={v:1,m:'k',k:bytesToB64Url(raw),i:bytesToB64Url(iv),c:bytesToB64Url(cipher)}}
+  $('output').value=prefix+bytesToB64Url(enc.encode(JSON.stringify(payload)));
+  setStatus(mode==='strong'?'暗号化しました。復号キーは相手に別の安全な方法で伝えてください。':'暗号化しました。ただし鍵も暗号文に含まれるため、秘匿用途には使えません。');
+ }catch(e){setStatus('暗号化に失敗しました: '+e.message,true)}
+}
+async function decrypt(){
+ try{
+  const input=$('plain').value.trim();if(!input.startsWith(prefix))throw Error('MojiVault形式の暗号文（MV1:...）を入力してください。');
+  const p=JSON.parse(dec.decode(fromB64Url(input.slice(prefix.length))));if(p.v!==1)throw Error('未対応の形式です。');
+  let key;
+  if(p.m==='p'){const pass=$('secret').value;if(!pass)throw Error('復号キーを入力してください。');key=await derive(pass,fromB64Url(p.s))}
+  else if(p.m==='k'){key=await crypto.subtle.importKey('raw',fromB64Url(p.k),{name:'AES-GCM'},false,['decrypt'])}
+  else throw Error('不明な暗号化モードです。');
+  const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64Url(p.i)},key,fromB64Url(p.c));
+  $('output').value=dec.decode(clear);setStatus('復号しました。');
+ }catch(e){setStatus('復号できませんでした。キー違い、またはデータ破損の可能性があります。 ('+e.message+')',true)}
+}
+$('encryptBtn').onclick=encrypt;$('decryptBtn').onclick=decrypt;
+$('mode').onchange=()=>{const strong=$('mode').value==='strong';$('keyArea').classList.toggle('hidden',!strong);$('modeInfo').textContent=strong?'パスワードから暗号鍵を生成します。復号には同じパスワードが必要です。':'復号キーを暗号文に同梱します。別途キー不要ですが、暗号文を受け取った人は誰でも復号できるため、隠し文字・遊び用途向けです。'};
+$('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText($('output').value);setStatus('結果をコピーしました。')}catch(e){$('output').select();setStatus('結果を選択しました。コピーしてください。')}};
+$('shareBtn').onclick=async()=>{const t=$('output').value;if(!t){setStatus('先に結果を作成してください。',true);return}try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);setStatus('共有機能が使えないため、コピーしました。')}}catch(e){if(e.name!=='AbortError')setStatus('共有できませんでした: '+e.message,true)}};
+$('setGate').onclick=async()=>{const p=$('newGate').value;if(p.length<6){alert('ロックは6文字以上にしてください');return}const salt=random(16), material=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:180000,hash:'SHA-256'},material,256);localStorage.setItem('mv_gate',JSON.stringify({s:bytesToB64Url(salt),h:bytesToB64Url(bits)}));$('newGate').value='';alert('このブラウザにロックを設定しました。')};
+$('removeGate').onclick=()=>{localStorage.removeItem('mv_gate');location.reload()};
+$('unlockBtn').onclick=async()=>{try{const x=JSON.parse(localStorage.getItem('mv_gate')),p=$('gatePass').value,mat=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveBits']),bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:fromB64Url(x.s),iterations:180000,hash:'SHA-256'},mat,256);if(bytesToB64Url(bits)!==x.h)throw Error();$('gate').classList.add('hidden');$('app').classList.remove('hidden')}catch(e){$('gateMsg').textContent='パスワードが違います。'}};
+(function(){const x=localStorage.getItem('mv_gate');if(x){$('app').classList.add('hidden');$('gate').classList.remove('hidden')}
+ const q=new URLSearchParams(location.search);const incoming=q.get('text')||q.get('url')||'';if(incoming){$('plain').value=incoming;history.replaceState({},'',location.pathname)}
+ if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();
+</script>
+</body></html>

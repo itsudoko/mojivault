@@ -63,7 +63,7 @@ async function encrypt(){
  try{
   const iv=random(12), mode=$('mode').value;let key, salt=null, payload;
   if(mode==='strong'){const pass=$('secret').value;if(pass.length<8){setStatus('キーは8文字以上にしてください。',true);return}salt=random(16);key=await derive(pass,salt)}
-  else {key=await crypto.subtle.importKey('raw',random(32),{name:'AES-GCM'},false,['encrypt','decrypt'])}
+  else {key=await crypto.subtle.importKey('raw',random(32),{name:'AES-GCM'},true,['encrypt','decrypt'])}
   const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(text));
   if(mode==='strong')payload={v:1,m:'p',s:bytesToB64Url(salt),i:bytesToB64Url(iv),c:bytesToB64Url(cipher)};
   else {const raw=await crypto.subtle.exportKey('raw',key);payload={v:1,m:'k',k:bytesToB64Url(raw),i:bytesToB64Url(iv),c:bytesToB64Url(cipher)}}

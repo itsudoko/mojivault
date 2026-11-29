@@ -16,7 +16,19 @@ label{display:block;font-weight:650;margin:12px 0 6px}textarea,input,select{widt
 .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:130px}
 button{border:0;border-radius:12px;padding:12px 16px;background:var(--accent);color:white;font:inherit;font-weight:700;cursor:pointer;min-height:46px}.secondary{background:var(--line);color:var(--fg)}button:disabled{opacity:.5}
 .note{font-size:.88rem;color:var(--muted);line-height:1.6}.warn{color:#b45309}.status{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;font-size:.92rem}
-.hidden{display:none!important}.pill{display:inline-block;border-radius:99px;background:var(--line);padding:4px 9px;font-size:.78rem}
+.hidden{display:none!important}.pill
+/* ロック画面: アンビエント風 */
+body.locked{background:#05070b;color:#dbe3f4}
+body.locked main{min-height:100svh;max-width:none;display:flex;align-items:center;justify-content:center;padding:20px}
+body.locked #gate{width:min(100%,430px);margin:0;background:linear-gradient(160deg,#101522,#080b12);border:1px solid #263047;border-radius:28px;box-shadow:0 24px 80px #0008;padding:28px}
+body.locked #gate h2{font-size:1.1rem;color:#9aa8c4;font-weight:500;text-align:center}
+body.locked #gate .note{color:#65728b;text-align:center}
+body.locked #gate label{color:#9aa8c4;font-size:.9rem}
+body.locked #gatePass{background:#080c15;border-color:#29344a;color:#eef2ff;text-align:center;font-size:1.15rem;letter-spacing:.12em}
+body.locked #unlockBtn{width:100%;margin-top:14px;background:#6479b8}
+body.locked #gateMsg{text-align:center;color:#c6d0e5}
+body.locked .head,body.locked footer{display:none!important}
+.pill{display:inline-block;border-radius:99px;background:var(--line);padding:4px 9px;font-size:.78rem}
 footer{font-size:.8rem;color:var(--muted);line-height:1.6;padding:4px}
 </style>
 </head>
@@ -87,10 +99,10 @@ $('encryptBtn').onclick=encrypt;$('decryptBtn').onclick=decrypt;
 $('mode').onchange=()=>{const strong=$('mode').value==='strong';$('keyArea').classList.toggle('hidden',!strong);$('modeInfo').textContent=strong?'パスワードから暗号鍵を生成します。復号には同じパスワードが必要です。':'復号キーを暗号文に同梱します。別途キー不要ですが、暗号文を受け取った人は誰でも復号できるため、隠し文字・遊び用途向けです。'};
 $('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText($('output').value);setStatus('結果をコピーしました。')}catch(e){$('output').select();setStatus('結果を選択しました。コピーしてください。')}};
 $('shareBtn').onclick=async()=>{const t=$('output').value;if(!t){setStatus('先に結果を作成してください。',true);return}try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);setStatus('共有機能が使えないため、コピーしました。')}}catch(e){if(e.name!=='AbortError')setStatus('共有できませんでした: '+e.message,true)}};
-$('setGate').onclick=async()=>{const p=$('newGate').value;if(p.length<6){alert('ロックは6文字以上にしてください');return}const salt=random(16), material=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:180000,hash:'SHA-256'},material,256);localStorage.setItem('mv_gate',JSON.stringify({s:bytesToB64Url(salt),h:bytesToB64Url(bits)}));$('newGate').value='';alert('このブラウザにロックを設定しました。')};
+$('setGate').onclick=async()=>{const p=$('newGate').value;if(p.length<6){alert('ロックは6文字以上にしてください');return}const salt=random(16), material=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:180000,hash:'SHA-256'},material,256);localStorage.setItem('mv_gate',JSON.stringify({s:bytesToB64Url(salt),h:bytesToB64Url(bits)}));$('newGate').value='';alert('このブラウザにロックを設定しました。次回起動時は暗いロック画面になります。')};
 $('removeGate').onclick=()=>{localStorage.removeItem('mv_gate');location.reload()};
-$('unlockBtn').onclick=async()=>{try{const x=JSON.parse(localStorage.getItem('mv_gate')),p=$('gatePass').value,mat=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveBits']),bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:fromB64Url(x.s),iterations:180000,hash:'SHA-256'},mat,256);if(bytesToB64Url(bits)!==x.h)throw Error();$('gate').classList.add('hidden');$('app').classList.remove('hidden')}catch(e){$('gateMsg').textContent='パスワードが違います。'}};
-(function(){const x=localStorage.getItem('mv_gate');if(x){$('app').classList.add('hidden');$('gate').classList.remove('hidden')}
+$('gatePass').addEventListener('focus',()=>{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});},{once:true});\n$('unlockBtn').onclick=async()=>{try{const x=JSON.parse(localStorage.getItem('mv_gate')),p=$('gatePass').value,mat=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveBits']),bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:fromB64Url(x.s),iterations:180000,hash:'SHA-256'},mat,256);if(bytesToB64Url(bits)!==x.h)throw Error();$('gate').classList.add('hidden');$('app').classList.remove('hidden');document.body.classList.remove('locked');if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{})}catch(e){$('gateMsg').textContent='パスワードが違います。'}};
+(function(){const x=localStorage.getItem('mv_gate');if(x){$('app').classList.add('hidden');$('gate').classList.remove('hidden');document.body.classList.add('locked')}
  const q=new URLSearchParams(location.search);const incoming=q.get('text')||q.get('url')||'';if(incoming){$('plain').value=incoming;history.replaceState({},'',location.pathname)}
  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
